@@ -1,6 +1,6 @@
 @echo off
 setlocal enabledelayedexpansion
-title ULTIMATE WINDOWS UPDATE RECOVERY for WIN11 25H2 | ver. 260404 by RoC-42
+title ULTIMATE WINDOWS UPDATE RECOVERY for WIN11 25H2 | Build 260404 by RoC-42
 color 0b
 
 :: --- ADMIN CHECK ---
