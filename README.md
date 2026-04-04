@@ -19,3 +19,11 @@ I myself however did not experience any issues so far.
 FUNCTIONAL REMARKS
 - Script must run under Admin Rights
 - This script has in some respects been tailored to Win 11 x64 25H2. It may run on older versions as well, but there is a chance of missing some files and registry keys.
+
+CREDITS
+- Shawn Brink
+- Manuel F. Gil
+- computerbase.de/forum/Sebbi
+- computerbase.de/forum/BFF
+- computerbase.de/forum/bezelbube
+- computerbase.de/forum/PC295
