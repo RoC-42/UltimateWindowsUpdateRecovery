@@ -17,8 +17,10 @@ UWUR operates deep under the hood of Win 11 and there is a chance of compromisin
 I myself however did not experience any issues so far.
 
 FUNCTIONAL REMARKS
-- Script must run under Admin Rights
+- Script requires Admin Rights.
 - This script has in some respects been tailored to Win 11 x64 25H2. It may run on older versions as well, but there is a chance of missing some files and registry keys.
+- Execution duration of the script depends on state of the Win 11 install. Usually, it should take around 20-40 mins.
+- Script triggers a chkdsk scan after the final reboot. The chkdsk scan can take up to 3h in extreme cases or on slow machines. 
 
 CREDITS
 - Shawn Brink
