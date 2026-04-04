@@ -1,6 +1,6 @@
 # UWUR
 Ultimate Windows Update Recovery Script
-2026 by RoC-42
+2026 by RoC-42 (GPL v3)
 
 Credits to Manuel F. Gil und Shawn Brink whose work has been the foundation of my efforts.
 
