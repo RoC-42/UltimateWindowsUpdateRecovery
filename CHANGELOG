@@ -1,0 +1,23 @@
+# CHANGELOG
+
+## [1.1.1] Build 260404
+### Added
+- Minor improvements in handling process isolation when shutting down services
+### Changed
+- Changed some rmdir parameters to make folder deletion more robust
+- DB purge (qmgr.db) adapted to Win 11 file nomenclature
+### Fixed
+- [empty]
+
+## [1.1.0] Build 260403
+### Added
+- Admin Check
+### Changed
+- Creating system restore point before operations
+- Translation to EN
+- Renamed project to UWUR (Ultimate Windows Update Repair)
+### Fixed
+- [empty]
+
+## [1.0.0] Build 260302
+- Initial Release
