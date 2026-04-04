@@ -3,11 +3,11 @@ setlocal enabledelayedexpansion
 title ULTIMATE WINDOWS UPDATE RECOVERY for WIN11 25H2 | Build 260404 by RoC-42 (GPL v3)
 color 0b
 
-:: --- ADMIN CHECK ---
+:: --- ADMIN CHECK & AUTO-ELEVATION ---
 net session >nul 2>&1
 if %errorLevel% neq 0 (
-    echo [!] PLEASE RUN AS ADMINISTRATOR!
-    pause
+    echo [!] Requesting administrative privileges...
+    powershell -Command "Start-Process -FilePath '%~dpnx0' -Verb RunAs"
     exit /b
 )
 
