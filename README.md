@@ -1,6 +1,7 @@
 # UWUR
 Ultimate Windows Update Recovery Script
 2026 by RoC-42
+
 Credits to Manuel F. Gil und Shawn Brink whose work has been the foundation of my efforts.
 
 This script serves one purpose: fixing situations where Windows Update under Windows 11 x64 25H2 has become dysfunctional - and there is a good chance that this happens from time to time.
