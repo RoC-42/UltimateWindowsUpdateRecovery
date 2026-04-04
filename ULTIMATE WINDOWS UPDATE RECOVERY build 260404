@@ -158,6 +158,28 @@ if "!ans!"=="Y" (
     echo j | chkdsk C: /f /r
 )
 
+:: --- 11. FINAL DIAGNOSTIC & UPDATE TRIGGER ---
+call :ASK_STEP "11. Perform final connectivity check and trigger Update-Scan?"
+if "!ans!"=="X" goto :EOF
+if "!ans!"=="Y" (
+    echo.
+    echo [Checking DNS/Hosts Integrity...]
+    powershell -command "$h = Get-Content 'C:\Windows\System32\drivers\etc\hosts'; if ($h -match 'microsoft.com' -and $h -match '127.0.0.1') { Write-Host '!!! BLOCKADE IN HOSTS-FILE DETECTED !!!' -Fore Red } else { Write-Host '[OK] Hosts-file clean.' -Fore Green }"
+
+    echo [Testing Connection to Microsoft Update Servers...]
+    powershell -command "if (Test-NetConnection -ComputerName slscr.update.microsoft.com -Port 443 -InformationLevel Quiet) { Write-Host '[OK] Connection to MS-Update (Port 443) successful.' -Fore Green } else { Write-Host '!!! CONNECTION FAILED: Check Firewall/Router !!!' -Fore Red }"
+
+    echo [Triggering Windows Update Scan...]
+    powershell -command "Start-Process 'UsoClient' -ArgumentList 'StartScan'; Write-Host '[OK] Update-Scan initiated in background.' -Fore Green"
+
+    set /p gl="Generate WindowsUpdate.log on Desktop? (y/n): "
+    if /i "!gl!"=="y" (
+        echo Compiling log file (this may take a minute)...
+        powershell -command "Get-WindowsUpdateLog -LogPath \"$env:USERPROFILE\Desktop\WindowsUpdate.log\" -Confirm:$false > $null"
+        echo [+] Log has been created on your Desktop.
+    )
+)
+
 echo.
 echo ============================================================
 echo   REPAIR SEQUENCE COMPLETED - PLEASE REBOOT PC
