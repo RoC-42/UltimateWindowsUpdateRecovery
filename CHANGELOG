@@ -1,6 +1,6 @@
 # CHANGELOG
 
-## [1.1.1] Build 260404
+## [1.1.0.1] Build 260404
 ### Added
 - Minor improvements in handling process isolation when shutting down services
 ### Changed
@@ -9,7 +9,7 @@
 ### Fixed
 - [empty]
 
-## [1.1.0] Build 260403
+## [1.1.0.0] Build 260403
 ### Added
 - Admin Check
 ### Changed
@@ -19,5 +19,5 @@
 ### Fixed
 - [empty]
 
-## [1.0.0] Build 260302
+## [1.0.0.0] Build 260302
 - Initial Release
