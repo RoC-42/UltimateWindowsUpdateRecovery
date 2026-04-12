@@ -1,13 +1,13 @@
 @echo off
 setlocal enabledelayedexpansion
-title ULTIMATE WINDOWS UPDATE RECOVERY for WIN11 25H2 | Build 260404 by RoC-42 (GPL v3)
+title ULTIMATE WINDOWS UPDATE RECOVERY for WIN11 25H2 | Build 260412 by RoC-42 (GPL v3)
 color 0b
 
 :: --- ADMIN CHECK & AUTO-ELEVATION ---
 net session >nul 2>&1
 if %errorLevel% neq 0 (
     echo [!] Requesting administrative privileges...
-    powershell -Command "Start-Process -FilePath '%~dpnx0' -Verb RunAs"
+    powershell -Command "Start-Process -FilePath \"%~dpnx0\" -Verb RunAs"
     exit /b
 )
 
@@ -155,7 +155,7 @@ call :ASK_STEP "10. Run SFC Scan and schedule CHKDSK for reboot?"
 if "!ans!"=="X" goto :EOF
 if "!ans!"=="Y" (
     sfc /scannow
-    echo j | chkdsk C: /f /r
+    echo Y | chkdsk C: /f /r
 )
 
 :: --- 11. FINAL DIAGNOSTIC CHECK ---
@@ -164,13 +164,10 @@ if "!ans!"=="X" goto :EOF
 if "!ans!"=="Y" (
     echo.
     echo [Checking DNS/Hosts Integrity...]
-    powershell -command "$h = Get-Content 'C:\Windows\System32\drivers\etc\hosts'; if ($h -match 'microsoft.com' -and $h -match '127.0.0.1') { Write-Host '!!! BLOCKADE IN HOSTS-FILE DETECTED !!!' -Fore Red } else { Write-Host '[OK] Hosts-file clean.' -Fore Green }"
+    powershell -command "if (Get-Content 'C:\Windows\System32\drivers\etc\hosts' | Where-Object { $_ -match '^\s*(127\.0\.0\.1|0\.0\.0\.0)\s+.*microsoft\.com' }) { Write-Host '!!! BLOCKADE IN HOSTS-FILE DETECTED !!!' -Fore Red } else { Write-Host '[OK] Hosts-file clean.' -Fore Green }"
 
     echo [Testing Connection to Microsoft Update Servers...]
     powershell -command "if (Test-NetConnection -ComputerName slscr.update.microsoft.com -Port 443 -InformationLevel Quiet) { Write-Host '[OK] Connection to MS-Update (Port 443) successful.' -Fore Green } else { Write-Host '!!! CONNECTION FAILED: Check Firewall/Router !!!' -Fore Red }"
-    
-    echo.
-    echo [+] Network checks passed. Windows Update is ready for a clean start.
 )
 
 echo.
