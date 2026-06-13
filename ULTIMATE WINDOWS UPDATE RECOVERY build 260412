@@ -1,6 +1,6 @@
 @echo off
 setlocal enabledelayedexpansion
-title ULTIMATE WINDOWS UPDATE RECOVERY for WIN11 25H2 | Build 260412 by RoC-42 (GPL v3)
+title ULTIMATE WINDOWS UPDATE RECOVERY for WIN11 25H2 - Build 260613b by RoC-42 (GPL v3)
 color 0b
 
 :: --- ADMIN CHECK & AUTO-ELEVATION ---
@@ -25,34 +25,47 @@ if "!ans!"=="X" goto :EOF
 if "!ans!"=="Y" (
     echo Deleting old Volume Shadow Copies...
     vssadmin delete shadows /all /quiet >nul 2>&1
-    
+
     echo Creating fresh restore point...
     powershell -command "Enable-ComputerRestore -Drive 'C:\'; Checkpoint-Computer -Description 'Before Master-Repair' -RestorePointType 'MODIFY_SETTINGS'"
 )
 
 :: --- 2. STOP SERVICES (Deep) ---
-call :ASK_STEP "2. Stop all related services and WSUS orchestrator?"
+call :ASK_STEP "2. Stop all related services and Update Orchestrator worker?"
 if "!ans!"=="X" goto :EOF
 if "!ans!"=="Y" (
-    echo Stopping services (Soft-Stop)...
+    echo Stopping services [Soft-Stop]...
     net stop wuauserv /y & net stop bits /y & net stop usosvc /y & net stop appidsvc /y & net stop msiserver /y
     net stop cryptsvc /y
-    
+
     echo Terminating Orchestrator worker...
     taskkill /F /IM MoUsoCoreWorker.exe /T >nul 2>&1
 )
 
-:: --- 3. WMI REPAIR ---
-call :ASK_STEP "3. Repair WMI Repository?"
+:: --- 3. WMI REPAIR (Non-destructive, staged) ---
+call :ASK_STEP "3. Verify and, only if needed, salvage WMI Repository? [No forced reset]"
 if "!ans!"=="X" goto :EOF
 if "!ans!"=="Y" (
-    net stop winmgmt /y
-    winmgmt /resetrepository
-    net start winmgmt
+    echo Verifying WMI repository consistency...
+    winmgmt /verifyrepository
+    echo.
+    echo [i] If the result above is 'inconsistent', the script can attempt a
+    echo     non-destructive SALVAGE. A full /resetrepository is intentionally
+    echo     NOT performed automatically, as it can break third-party WMI
+    echo     registrations [AV, backup agents, hardware tools].
+    set /p wmifix="    Run /salvagerepository now? (y/n): "
+    if /i "!wmifix!"=="y" (
+        net stop winmgmt /y
+        winmgmt /salvagerepository
+        net start winmgmt
+        echo [+] Salvage attempt finished.
+    ) else (
+        echo [>] WMI repair skipped.
+    )
 )
 
-:: --- 4. REGISTRY, POLICIES & NETWORK RESET ---
-call :ASK_STEP "4. Clear Registry cache, update flags & flush local network caches?"
+:: --- 4. REGISTRY & POLICY RESET ---
+call :ASK_STEP "4. Clear update-related Registry flags and refresh group policy?"
 if "!ans!"=="X" goto :EOF
 if "!ans!"=="Y" (
     echo Resetting Update Registry keys...
@@ -65,49 +78,49 @@ if "!ans!"=="Y" (
     reg delete "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\DataStore" /f >nul 2>&1
     reg delete "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate" /v "SusClientId" /f >nul 2>&1
     gpupdate /force >nul 2>&1
-    
-    echo Flushing DNS and resetting Winsock...
-    ipconfig /flushdns >nul 2>&1
-    netsh winsock reset >nul 2>&1
 )
 
-:: --- 5. WSUS CACHE FOLDER DELETION ---
-call :ASK_STEP "5. Backup and Purge WSUS Cache Folders? (\Software Distribution, \Catroot2)"
+:: --- 5. WSUS CACHE FOLDER DELETION (Self-contained service stop) ---
+call :ASK_STEP "5. Purge update cache folders? [SoftwareDistribution, catroot2]"
 if "!ans!"=="X" goto :EOF
 if "!ans!"=="Y" (
     echo.
-    echo [!] START LIGHTSPEED SERVICE KILL (Hard Kill + Bulldozer)
-    :: Immediate kill of the most stubborn service
-    taskkill /F /FI "SERVICES eq cryptsvc" >nul 2>&1
+    echo [!] Ensuring required services are stopped before folder operations...
+    :: This step stops its own prerequisites and does NOT rely on Step 2.
+    :: NOTE: no taskkill on svchost-hosted services [cryptsvc/wuauserv/bits
+    :: share a svchost process; a forced kill would terminate unrelated
+    :: services in the same host]. Graceful net stop only.
+    net stop wuauserv /y >nul 2>&1
+    net stop bits /y >nul 2>&1
     net stop cryptsvc /y >nul 2>&1
-    
+
     :: 1. Removing any previous / older backups
     echo Cleaning up old .old residues...
     if exist "%SYSTEMROOT%\SoftwareDistribution.old" rmdir /s /q "%SYSTEMROOT%\SoftwareDistribution.old"
     if exist "%SYSTEMROOT%\system32\catroot2.old" rmdir /s /q "%SYSTEMROOT%\system32\catroot2.old"
-    
-    :: 2. Renaming active folders (Instant isolation)
+
+    :: 2. Renaming active folders [Instant isolation]
     echo Isolating active folders...
     if exist "%SYSTEMROOT%\SoftwareDistribution" ren "%SYSTEMROOT%\SoftwareDistribution" "SoftwareDistribution.old"
     if exist "%SYSTEMROOT%\system32\catroot2" ren "%SYSTEMROOT%\system32\catroot2" "catroot2.old"
-    
+
     :: 3. Deleting newly renamed folders to reclaim space
-    echo Executing Bulldozer deletion on isolated folders...
+    echo Executing deletion on isolated folders...
     if exist "%SYSTEMROOT%\SoftwareDistribution.old" rmdir /s /q "%SYSTEMROOT%\SoftwareDistribution.old"
     if exist "%SYSTEMROOT%\system32\catroot2.old" rmdir /s /q "%SYSTEMROOT%\system32\catroot2.old"
-    
-    :: --- RESET ORCHESTRATOR & BITS (Modern Windows 11 Logic) ---
+
+    :: --- RESET ORCHESTRATOR & BITS [Modern Windows 11 Logic] ---
     echo Resetting Update Orchestrator and BITS Queue...
-    
+
     if exist "%ProgramData%\Microsoft\Windows\UpdateOrchestrator" rmdir /s /q "%ProgramData%\Microsoft\Windows\UpdateOrchestrator"
-    
+
     if exist "%ProgramData%\Microsoft\Network\Downloader" (
         del /s /q /f "%ProgramData%\Microsoft\Network\Downloader\qmgr*.db" >nul 2>&1
         del /s /q /f "%ProgramData%\Microsoft\Network\Downloader\qmgr*.jfm" >nul 2>&1
         del /s /q /f "%ProgramData%\Microsoft\Network\Downloader\qmgr*.dat" >nul 2>&1
     )
-    
-    echo [+] Bulldozer sequence and BITS purge completed.
+
+    echo [+] Cache purge and BITS queue reset completed.
 )
 
 :: --- 6. SERVICE PERMISSIONS ---
@@ -134,15 +147,15 @@ if "!ans!"=="Y" (
 )
 
 :: --- 9. DISM REPAIR ---
-call :ASK_STEP "9. Perform DISM /RestoreHealth (Online via Windows Update) & Cleanup?"
+call :ASK_STEP "9. Perform DISM /RestoreHealth (Online via Windows Update) and Cleanup?"
 if "!ans!"=="X" goto :EOF
 if "!ans!"=="Y" (
     echo Starting system repair via Windows Update. This may take a while...
     DISM /Online /Cleanup-Image /RestoreHealth
-    
-    echo Cleaning up WinSxS (StartComponentCleanup)...
+
+    echo Cleaning up WinSxS [StartComponentCleanup]...
     DISM /online /cleanup-image /startcomponentcleanup
-    
+
     set /p rb="Execute ResetBase? WARNING: Uninstallation of old updates will no longer be possible! (y/n): "
     if /i "!rb!"=="y" (
         echo Executing final ResetBase...
@@ -155,19 +168,45 @@ call :ASK_STEP "10. Run SFC Scan and schedule CHKDSK for reboot?"
 if "!ans!"=="X" goto :EOF
 if "!ans!"=="Y" (
     sfc /scannow
-    echo Y | chkdsk C: /f /r
+    echo Scheduling CHKDSK on C: for next reboot [language-independent]...
+    :: chkdsk on the active system volume cannot run online; /x forces a
+    :: scheduled offline check. No piped 'Y'/'J' answer needed, which also
+    :: avoids the locale problem [German Windows expects 'J', not 'Y'].
+    chkdsk C: /f /r /x
 )
 
-:: --- 11. FINAL DIAGNOSTIC CHECK ---
-call :ASK_STEP "11. Perform final connectivity and DNS integrity check?"
+:: --- 11. DIAGNOSTICS + CONDITIONAL NETWORK STACK RESET ---
+:: This step runs the diagnostics FIRST, then triggers the (invasive) Winsock/
+:: TCP-IP reset automatically ONLY if the connectivity test to the MS update
+:: server fails. No user prompt is needed: the connection result drives the
+:: decision. DNS is always flushed (cheap, non-destructive).
+call :ASK_STEP "11. Run diagnostics and auto-reset network stack ONLY if MS-Update is unreachable?"
 if "!ans!"=="X" goto :EOF
 if "!ans!"=="Y" (
     echo.
     echo [Checking DNS/Hosts Integrity...]
     powershell -command "if (Get-Content 'C:\Windows\System32\drivers\etc\hosts' | Where-Object { $_ -match '^\s*(127\.0\.0\.1|0\.0\.0\.0)\s+.*microsoft\.com' }) { Write-Host '!!! BLOCKADE IN HOSTS-FILE DETECTED !!!' -Fore Red } else { Write-Host '[OK] Hosts-file clean.' -Fore Green }"
 
+    echo Flushing DNS cache...
+    ipconfig /flushdns >nul 2>&1
+
     echo [Testing Connection to Microsoft Update Servers...]
-    powershell -command "if (Test-NetConnection -ComputerName slscr.update.microsoft.com -Port 443 -InformationLevel Quiet) { Write-Host '[OK] Connection to MS-Update (Port 443) successful.' -Fore Green } else { Write-Host '!!! CONNECTION FAILED: Check Firewall/Router !!!' -Fore Red }"
+    :: PowerShell returns exit code 0 on success, 1 on failure; captured below.
+    powershell -command "if (Test-NetConnection -ComputerName slscr.update.microsoft.com -Port 443 -InformationLevel Quiet) { Write-Host '[OK] Connection to MS-Update (Port 443) successful.' -Fore Green; exit 0 } else { Write-Host '!!! CONNECTION FAILED: Check Firewall/Router !!!' -Fore Red; exit 1 }"
+    set "NETFAIL=!errorlevel!"
+
+    if "!NETFAIL!"=="0" (
+        echo [>] Connectivity OK - Winsock/TCP-IP reset NOT required. Skipped.
+    ) else (
+        echo.
+        echo [!] Connectivity test FAILED. Triggering automatic network stack reset.
+        echo     WARNING: This removes installed LSPs [VPN clients, proxy/filter
+        echo     drivers, some security products] and is effective only after a reboot.
+        echo Resetting Winsock and TCP/IP stack...
+        netsh winsock reset >nul 2>&1
+        netsh int ip reset >nul 2>&1
+        echo [+] Network stack reset queued. REBOOT REQUIRED.
+    )
 )
 
 echo.
