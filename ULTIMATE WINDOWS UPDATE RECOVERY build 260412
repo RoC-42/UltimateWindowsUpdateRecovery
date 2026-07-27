@@ -219,7 +219,7 @@ exit
 :ASK_STEP
 echo.
 set /p userans="[?] %~1 (y/n/x): "
-if /i "!userans!"=="y" (set ans=Y & exit /b)
-if /i "!userans!"=="n" (set ans=N & exit /b)
-if /i "!userans!"=="x" (set ans=X & exit /b)
+if /i "!userans!"=="y" (set "ans=Y" & exit /b)
+if /i "!userans!"=="n" (set "ans=N" & exit /b)
+if /i "!userans!"=="x" (set "ans=X" & exit /b)
 goto :ASK_STEP
