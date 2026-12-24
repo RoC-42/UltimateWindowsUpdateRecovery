@@ -9,8 +9,35 @@ The trigger for this project was the recent Windows Update Issue, where installa
 
 After messing around for over 8 hours in total, I finally found that doing an Inplace-Upgrade is more efficient (~30 mins vs. >60mins for UWUR), but if one prefers not doing that, this script can help. 
 
-The script starts with deleting VSS shadow copies of files, and all existing restore points, then creates one new restore point in case something goes wrong.
-The script then processes a list of 10 steps, before each of which it will ask the user whether to proceed the next step, skip the next step, or cancel the script entirely. 
+Current version: 1.4.0.0 (Build 261224). See CHANGELOG for details.
+
+HOW TO USE
+1. Save the script with the file extension .bat in a local, writable folder.
+2. Start it and confirm the request for Admin Rights.
+3. Answer each question with y (execute), n (skip) or x (exit), then press Enter.
+4. Reboot your PC afterwards.
+
+STEPS
+1. Delete ALL shadow copies and restore points, then create a new restore point
+2. Stop the update services
+3. Verify the WMI repository, optional salvage
+4. Clear update-related registry flags and refresh group policy
+5. Purge the update cache folders
+6. Restore default permissions of the update services
+7. Reset file system transaction logs
+8. Restart the services
+9. DISM repair and cleanup, optionally from a mounted Windows 11 ISO
+10. SFC scan and CHKDSK at the next reboot
+11. Check hosts file and connection, reset the network stack only if Microsoft Update is unreachable
+
+Steps 1 and 7 can cause data loss. They show a warning and ask a second time.
+Step 4 also removes update policies set by your company's IT.
+
+LOGS AND BACKUPS
+At startup the script creates the folder UWUR_backup next to itself. All files carry the time stamp of the run:
+- UWUR_log_*.txt: log of the run
+- registry_*.reg: registry keys before step 4. Double-click a file to restore it.
+- service_permissions_*.txt: service permissions before step 6. To restore, run in an elevated Command Prompt: sc sdset SERVICE "CONTENT OF THE FILE"
 
 USE AT YOUR OWN RISK. 
 UWUR operates deep under the hood of Win 11 and there is a chance of compromising your install up to the point where your machine wouldn't boot up anymore. 
@@ -20,11 +47,12 @@ FUNCTIONAL REMARKS
 - Script requires Admin Rights.
 - This script has in some respects been tailored to Win 11 x64 25H2. It may run on older versions as well, but there is a chance of missing some files and registry keys.
 - Execution duration of the script depends on state of the Win 11 install. Usually, it should take around 20-40 mins.
-- Script triggers a chkdsk scan after the final reboot. The chkdsk scan can take up to 3h in extreme cases or on slow machines. 
+- Step 10 schedules a chkdsk scan for the next reboot. Windows asks you to confirm it. The chkdsk scan can take up to 3h in extreme cases or on slow machines. 
 
 CREDITS
 - Shawn Brink
 - Manuel F. Gil
+- hunter1122 (GitHub)
 - computerbase.de/forum/Sebbi
 - computerbase.de/forum/BFF
 - computerbase.de/forum/bezelbube

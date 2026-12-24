@@ -1,5 +1,49 @@
 # CHANGELOG
 
+## [1.4.0.0] Build 261224
+### Added
+- Folder UWUR_backup, created at startup next to the script. It holds all logs and backups
+- Log file with time stamp for every run, including command output and exit codes
+- Step 4: export of all affected registry keys before anything is deleted. The step stops if the export fails
+- Step 6: backup of the current service permissions before they are changed. The step stops if the backup fails
+- Step 9: optional repair from a mounted Windows 11 ISO if the repair via Windows Update fails
+- Summary at the end showing which steps were done, skipped or finished with warnings
+### Changed
+- Steps 1 and 7: clear warnings and a second confirmation
+- Step 1: checks whether a new restore point really exists
+- Most steps check their result and report failures instead of hiding them
+- Version and build number are defined once at the top of the script
+- Script is stored with Windows line endings (CRLF)
+### Fixed
+- Answers y, n and x were stored with a trailing space, so no step was executed and x did not exit. This affected all releases since 1.1.0.1 (also reported by hunter1122 in pull request #1)
+- Script crashed at step 6 ("(A was unexpected at this time")
+- Step 5: Update Orchestrator service (usosvc) is now stopped before its folder is deleted
+- Step 11: messages about a blocked hosts file and a failed connection were shown empty
+- Pressing Enter without an answer repeated the previous answer
+
+## [1.3.0.0] Build 260613
+### Added
+- Step 11: network stack reset (Winsock, TCP/IP) if the Microsoft Update server is unreachable
+### Changed
+- Step 3: forced WMI repository reset replaced by verification and optional salvage
+- Step 4: Winsock reset and DNS flush moved to step 11
+- Step 5: stops the required services itself and no longer depends on step 2
+- Step 10: CHKDSK no longer receives an automatic, language-dependent answer
+### Fixed
+- Step 5: removed taskkill on cryptsvc, which could terminate unrelated services
+
+## Build 260412 (no release)
+### Changed
+- Hosts file check looks at each line and also detects 0.0.0.0 entries
+### Fixed
+- Removed the message "Network checks passed", which was shown regardless of the result
+- Automatic elevation handles the script path in double quotes
+
+## [1.2.0.0] Build 260404
+### Added
+- Script requests administrative privileges automatically
+- Step 11: connectivity and DNS integrity check
+
 ## [1.1.0.1] Build 260404
 ### Added
 - Minor improvements in handling process isolation when shutting down services
