@@ -1,39 +1,58 @@
 @echo off
+:: Read the script path while delayed expansion is off, otherwise CMD removes
+:: exclamation marks from it.
+setlocal disabledelayedexpansion
+set "UWUR_SELF=%~f0"
+set "BACKUP_DIR=%~dp0UWUR_backup"
 setlocal enabledelayedexpansion
 :: Single source for the version. Keep file name and CHANGELOG in sync.
-set "UWUR_VERSION=1.4.0.0"
-set "UWUR_BUILD=261224"
+set "UWUR_VERSION=1.4.0.1"
+set "UWUR_BUILD=261224b"
 title ULTIMATE WINDOWS UPDATE RECOVERY for WIN11 25H2 - v%UWUR_VERSION% Build %UWUR_BUILD% by RoC-42 (GPL v3)
 color 0b
 
 :: NOTES FOR MAINTAINERS
 :: - This file must be saved with CRLF line endings. With LF only, CMD may not find labels.
 :: - Delayed expansion is on: do not use exclamation marks in texts, CMD removes them.
+::   Paths (LOG, BACKUP_DIR and others) must be read as !NAME!, never as %NAME%.
+:: - Never insert the script path into a command. Brackets, & and $ in it break the
+::   command. PowerShell reads it from $env:UWUR_SELF.
 :: - Every step is a subroutine, so brackets in commands cannot close an if-block.
 
 :: --- ADMIN CHECK & AUTO-ELEVATION ---
-net session >nul 2>&1
-if %errorLevel% neq 0 (
-    echo [i] Requesting administrative privileges...
-    powershell -Command "Start-Process -FilePath \"%~dpnx0\" -Verb RunAs"
-    exit /b
+:: fltmc needs no running service. "net session" fails if the Server service is
+:: disabled, which restarted the script forever.
+"%SystemRoot%\System32\fltmc.exe" >nul 2>&1
+if not errorlevel 1 goto :IS_ADMIN
+if /i "%~1"=="elevated" (
+    echo [ERROR] The script was restarted but still has no administrative privileges.
+    pause
+    exit /b 1
 )
+echo [i] Requesting administrative privileges...
+powershell -NoProfile -Command "try { Start-Process -FilePath $env:ComSpec -ArgumentList ('/d /s /c \"\"' + $env:UWUR_SELF + '\" elevated\"') -Verb RunAs -ErrorAction Stop } catch { exit 1 }"
+if errorlevel 1 (
+    echo [ERROR] Administrative privileges were not granted.
+    pause
+    exit /b 1
+)
+exit /b 0
 
+:IS_ADMIN
 :: --- BACKUP & LOG FOLDER (next to this script) ---
-set "BACKUP_DIR=%~dp0UWUR_backup"
-if not exist "%BACKUP_DIR%\" mkdir "%BACKUP_DIR%"
+if not exist "!BACKUP_DIR!\" mkdir "!BACKUP_DIR!"
 set "TS="
 for /f %%T in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd_HHmmss"') do set "TS=%%T"
 if not defined TS set "TS=%RANDOM%%RANDOM%"
-set "LOG=%BACKUP_DIR%\UWUR_log_%TS%.txt"
->"%LOG%" echo UWUR v%UWUR_VERSION% Build %UWUR_BUILD% - started %TS%
-if not exist "%LOG%" (
+set "LOG=!BACKUP_DIR!\UWUR_log_%TS%.txt"
+>"!LOG!" echo UWUR v%UWUR_VERSION% Build %UWUR_BUILD% - started %TS%
+if not exist "!LOG!" (
     echo [ERROR] Cannot write to the folder UWUR_backup next to this script.
     echo         Move the script to a writable local folder and start it again.
     pause
     exit /b 1
 )
-ver >>"%LOG%"
+ver >>"!LOG!"
 
 for /L %%I in (1,1,11) do set "RESULT_%%I=not reached"
 
@@ -43,20 +62,20 @@ echo    ULTIMATE WINDOWS UPDATE RECOVERY for WIN11 25H2
 echo    v%UWUR_VERSION% Build %UWUR_BUILD%
 echo ============================================================
 echo Y = Execute ^| N = Skip ^| X = Exit script
-echo Log and backups: "%BACKUP_DIR%"
+echo Log and backups: "!BACKUP_DIR!"
 echo ============================================================
 
-call :STEP 1 "Delete ALL shadow copies and restore points, then create a new System Restore Point?" || goto :SUMMARY
+call :STEP 1 "Create a new System Restore Point? [Deleting older ones is optional]" || goto :SUMMARY
 call :STEP 2 "Stop all related services and Update Orchestrator worker?" || goto :SUMMARY
 call :STEP 3 "Verify and, only if needed, salvage WMI Repository? [No forced reset]" || goto :SUMMARY
 call :STEP 4 "Clear update-related Registry flags and refresh group policy? [Backup is created]" || goto :SUMMARY
 call :STEP 5 "Purge update cache folders? [SoftwareDistribution, catroot2]" || goto :SUMMARY
 call :STEP 6 "Restore default permissions for services? [Backup is created]" || goto :SUMMARY
-call :STEP 7 "Reset file system transaction logs? [Risky, see warning]" || goto :SUMMARY
+call :STEP 7 "Reset NTFS transaction log? [Risky, see warning]" || goto :SUMMARY
 call :STEP 8 "Restart services?" || goto :SUMMARY
 call :STEP 9 "Perform DISM /RestoreHealth (Online via Windows Update) and Cleanup?" || goto :SUMMARY
 call :STEP 10 "Run SFC Scan and schedule CHKDSK for reboot?" || goto :SUMMARY
-call :STEP 11 "Run diagnostics and auto-reset network stack ONLY if MS-Update is unreachable?" || goto :SUMMARY
+call :STEP 11 "Run network diagnostics? [Reset only if MS-Update is unreachable and you confirm]" || goto :SUMMARY
 
 :SUMMARY
 echo.
@@ -64,7 +83,7 @@ call :SAY "============================================================"
 call :SAY "  SUMMARY"
 for /L %%I in (1,1,11) do call :SAY "  Step %%I: !RESULT_%%I!"
 call :SAY "============================================================"
-echo   Log and backups: "%BACKUP_DIR%"
+echo   Log and backups: "!BACKUP_DIR!"
 echo   PLEASE REBOOT YOUR PC if at least one step was executed.
 echo ============================================================
 pause
@@ -75,23 +94,37 @@ exit /b 0
 ::  REPAIR STEPS
 :: ============================================================
 
-:: --- 1. CLEANUP & BACKUP ---
+:: --- 1. BACKUP & CLEANUP ---
+:: The new restore point comes first. Older ones are only deleted if it exists.
 :STEP_1
-echo [WARNING] This deletes ALL Volume Shadow Copies on ALL drives. That includes
-echo           every restore point and previous file versions, and also shadow
-echo           copies of other backup tools. This cannot be undone.
-call :CONFIRM "Really delete all shadow copies?" || (set "STATE=skipped at warning" & exit /b)
-echo Deleting old Volume Shadow Copies...
-call :RUN vssadmin delete shadows /all /quiet
-if errorlevel 1 call :SAY "[i] No shadow copies deleted. Either none existed or the deletion failed, see log."
 echo Creating fresh restore point...
-:: Windows can silently refuse a second restore point within 24 hours, so compare before and after.
-powershell -NoProfile -Command "try { Enable-ComputerRestore -Drive 'C:\' -ErrorAction Stop; $a=[int](Get-ComputerRestorePoint | Measure-Object SequenceNumber -Maximum).Maximum; Checkpoint-Computer -Description 'Before Master-Repair' -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop; $b=[int](Get-ComputerRestorePoint | Measure-Object SequenceNumber -Maximum).Maximum; if ($b -gt $a) { exit 0 } else { 'No new restore point found.'; exit 2 } } catch { $_ | Out-String; exit 1 }" <nul >>"%LOG%" 2>&1
+set "SHADOWS=!BACKUP_DIR!\older_shadow_copies_%TS%.txt"
+:: Windows can refuse a second restore point within 24 hours. The limit is lifted for
+:: this one call and then restored. Compare before and after to be sure.
+powershell -NoProfile -Command "$k='HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore'; $n='SystemRestorePointCreationFrequency'; $old=(Get-ItemProperty $k -ErrorAction SilentlyContinue).$n; $rc=1; try { @(Get-CimInstance Win32_ShadowCopy -ErrorAction Stop | ForEach-Object { $_.ID }) | Set-Content -LiteralPath $env:SHADOWS -Encoding ASCII -ErrorAction Stop; Enable-ComputerRestore -Drive 'C:\' -ErrorAction Stop; New-ItemProperty $k $n -Value 0 -PropertyType DWord -Force -ErrorAction Stop | Out-Null; $a=[int](Get-ComputerRestorePoint | Measure-Object SequenceNumber -Maximum).Maximum; Checkpoint-Computer -Description 'Before Master-Repair' -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop; $b=[int](Get-ComputerRestorePoint | Measure-Object SequenceNumber -Maximum).Maximum; if ($b -gt $a) { $rc=0 } else { 'No new restore point found.'; $rc=2 } } catch { $_ | Out-String } finally { if ($null -eq $old) { Remove-ItemProperty $k $n -ErrorAction SilentlyContinue } else { Set-ItemProperty $k $n $old } }; exit $rc" <nul >>"!LOG!" 2>&1
 if errorlevel 1 (
-    call :WARN "NO restore point was created. Choose X at the next question if you want to stop here."
-) else (
-    call :SAY "[OK] Restore point created."
+    call :WARN "NO restore point was created. Nothing was deleted. Choose X at the next question if you want to stop here."
+    exit /b
 )
+call :SAY "[OK] Restore point created."
+set "OLDCOUNT=0"
+:: The file is missing if there were no shadow copies.
+if exist "!SHADOWS!" for /f "usebackq delims=" %%I in ("!SHADOWS!") do set /a "OLDCOUNT+=1"
+if "!OLDCOUNT!"=="0" (
+    call :SAY "[i] There are no older shadow copies."
+    exit /b
+)
+echo [WARNING] Older shadow copies found: !OLDCOUNT!. Deleting them removes all older
+echo           restore points and previous file versions on ALL drives, and also
+echo           shadow copies of other backup tools. This cannot be undone.
+echo           The new restore point is kept.
+call :CONFIRM "Delete all older shadow copies?" || (call :SAY "[i] Older shadow copies were kept." & exit /b)
+set "FAILED=0"
+for /f "usebackq delims=" %%I in ("!SHADOWS!") do (
+    call :RUN vssadmin delete shadows /shadow=%%I /quiet
+    if errorlevel 1 set "FAILED=1"
+)
+if "!FAILED!"=="1" (call :WARN "Not all older shadow copies could be deleted.") else (call :SAY "[OK] Older shadow copies deleted.")
 exit /b
 
 :: --- 2. STOP SERVICES (Deep) ---
@@ -112,7 +145,7 @@ exit /b
 :STEP_3
 echo Verifying WMI repository consistency...
 winmgmt /verifyrepository
->>"%LOG%" echo winmgmt /verifyrepository: exit code %errorlevel%
+>>"!LOG!" echo winmgmt /verifyrepository: exit code %errorlevel%
 echo.
 echo [i] If the result above is 'inconsistent', the script can attempt a
 echo     non-destructive SALVAGE. A full /resetrepository is intentionally
@@ -141,15 +174,25 @@ if not "%BACKUP_OK%"=="1" (
 echo Resetting Update Registry keys...
 call :DELETE_KEY "HKCU\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate"
 call :DELETE_KEY "HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate"
-call :DELETE_VALUE "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update" PostRebootReporting
-call :DELETE_VALUE "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update" RebootRequired
+call :PENDING_REBOOT
 call :DELETE_KEY "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\InProgress"
 call :DELETE_KEY "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Update\Orchestrator"
 call :DELETE_KEY "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\DataStore"
 call :DELETE_VALUE "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate" SusClientId
 echo Refreshing group policy...
-gpupdate /force <nul >>"%LOG%" 2>&1
+gpupdate /force <nul >>"!LOG!" 2>&1
 if errorlevel 1 call :WARN "gpupdate reported an error."
+exit /b
+
+:: The reboot markers are registry keys, not values.
+:PENDING_REBOOT
+set "PENDING=0"
+for %%K in (RebootRequired PostRebootReporting) do reg query "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\%%K" >nul 2>&1 && set "PENDING=1"
+if "!PENDING!"=="0" exit /b
+echo [WARNING] Windows reports a pending reboot. If you have not restarted this PC
+echo           since the last update, answer n, restart first and run step 4 again.
+call :CONFIRM "Delete the pending reboot markers?" || (call :SAY "[i] Pending reboot markers were kept." & exit /b)
+for %%K in (RebootRequired PostRebootReporting) do call :DELETE_KEY "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\%%K"
 exit /b
 
 :: --- 5. WSUS CACHE FOLDER DELETION (Self-contained service stop) ---
@@ -164,20 +207,20 @@ call :PURGE_FOLDER "%SYSTEMROOT%" SoftwareDistribution
 call :PURGE_FOLDER "%SYSTEMROOT%\system32" catroot2
 echo Resetting Update Orchestrator and BITS Queue...
 set "ORCH=%ProgramData%\Microsoft\Windows\UpdateOrchestrator"
-if exist "%ORCH%" rmdir /s /q "%ORCH%" >>"%LOG%" 2>&1
+if exist "%ORCH%" rmdir /s /q "%ORCH%" >>"!LOG!" 2>&1
 if exist "%ORCH%" call :WARN "UpdateOrchestrator folder could not be deleted completely."
 set "QMGR=%ProgramData%\Microsoft\Network\Downloader"
-for %%E in (db jfm dat) do if exist "%QMGR%\qmgr*.%%E" del /s /q /f "%QMGR%\qmgr*.%%E" >>"%LOG%" 2>&1
+for %%E in (db jfm dat) do if exist "%QMGR%\qmgr*.%%E" del /s /q /f "%QMGR%\qmgr*.%%E" >>"!LOG!" 2>&1
 if exist "%QMGR%\qmgr*.db" call :WARN "BITS queue could not be deleted completely."
 exit /b
 
 :: --- 6. SERVICE PERMISSIONS ---
 :STEP_6
 echo Backing up current service permissions...
-set "ACL=%BACKUP_DIR%\service_permissions_%TS%"
+set "ACL=!BACKUP_DIR!\service_permissions_%TS%"
 for %%S in (bits wuauserv) do (
-    sc.exe sdshow %%S >"%ACL%_%%S.txt" 2>&1
-    findstr /C:"D:" "%ACL%_%%S.txt" >nul || (
+    sc.exe sdshow %%S >"!ACL!_%%S.txt" 2>&1
+    findstr /C:"D:" "!ACL!_%%S.txt" >nul || (
         call :WARN "Permissions of %%S could not be backed up. Nothing was changed, step aborted."
         exit /b
     )
@@ -189,16 +232,16 @@ call :RUN sc.exe sdset wuauserv "D:(A;;CCLCSWRPLORC;;;AU)(A;;CCDCLCSWRPWPDTLOCRS
 if errorlevel 1 (call :WARN "Permissions of wuauserv could not be set.") else (call :SAY "[OK] Permissions of wuauserv restored.")
 exit /b
 
-:: --- 7. TRANSACTION LOGS ---
+:: --- 7. TRANSACTION LOG ---
+:: The registry transaction logs [Config\TxR] are not touched. Windows uses them
+:: while it is running.
 :STEP_7
-echo [WARNING] This resets the NTFS transaction logs of drive C: and deletes the
-echo           registry transaction logs [TxR]. Pending transactions are lost.
-echo           Use it only if updates fail with transaction errors, and only
-echo           if you have a current backup.
-call :CONFIRM "Really reset the transaction logs?" || (set "STATE=skipped at warning" & exit /b)
+echo [WARNING] This resets the NTFS transaction log of drive C: at the next restart.
+echo           Pending transactions are lost. Use it only if updates fail with
+echo           transaction errors, and only if you have a current backup.
+call :CONFIRM "Really reset the transaction log?" || (set "STATE=skipped at warning" & exit /b)
 call :RUN fsutil resource setautoreset true C:\
 if errorlevel 1 (call :WARN "fsutil reported an error.") else (call :SAY "[OK] NTFS transaction log reset is set for the next mount.")
-call :RUN del /q "%SystemRoot%\System32\Config\TxR\*.*"
 exit /b
 
 :: --- 8. SERVICE START ---
@@ -249,37 +292,57 @@ exit /b
 :STEP_10
 sfc /scannow
 set "RC=%errorlevel%"
->>"%LOG%" echo sfc /scannow: exit code %RC%
+>>"!LOG!" echo sfc /scannow: exit code %RC%
 if not "%RC%"=="0" call :WARN "SFC reported problems, see the output above."
 echo Scheduling CHKDSK on C: for next reboot...
 echo [i] CHKDSK asks whether to check the drive at the next restart. Confirm with
 echo     the key shown there [Y on English, J on German Windows].
 chkdsk C: /f /r /x
->>"%LOG%" echo chkdsk C: /f /r /x: exit code %errorlevel%
+>>"!LOG!" echo chkdsk C: /f /r /x: exit code %errorlevel%
 exit /b
 
 :: --- 11. DIAGNOSTICS + CONDITIONAL NETWORK STACK RESET ---
-:: Diagnostics run FIRST. The invasive Winsock/TCP-IP reset runs automatically
-:: ONLY if the connectivity test to the MS update server fails.
+:: Diagnostics run FIRST. The Winsock/TCP-IP reset is only offered if none of the
+:: MS update servers is reachable. It needs a confirmation and a backup.
 :: DNS is always flushed (cheap, non-destructive).
 :STEP_11
 echo Checking hosts file...
-powershell -NoProfile -Command "if (Get-Content \"$env:SystemRoot\System32\drivers\etc\hosts\" | Where-Object { $_ -match '^\s*(127\.0\.0\.1|0\.0\.0\.0)\s+.*microsoft\.com' }) { exit 1 } else { exit 0 }" <nul >>"%LOG%" 2>&1
+powershell -NoProfile -Command "if (Get-Content \"$env:SystemRoot\System32\drivers\etc\hosts\" | Where-Object { $_ -match '^\s*(127\.0\.0\.1|0\.0\.0\.0)\s+.*microsoft\.com' }) { exit 1 } else { exit 0 }" <nul >>"!LOG!" 2>&1
 if errorlevel 1 (call :WARN "Hosts file blocks microsoft.com addresses.") else (call :SAY "[OK] Hosts file clean.")
 echo Flushing DNS cache...
 call :RUN ipconfig /flushdns
 echo Testing connection to Microsoft Update servers...
-powershell -NoProfile -Command "if (Test-NetConnection -ComputerName slscr.update.microsoft.com -Port 443 -InformationLevel Quiet) { exit 0 } else { exit 1 }" <nul >>"%LOG%" 2>&1
-if not errorlevel 1 (
+powershell -NoProfile -Command "$h='slscr.update.microsoft.com','fe2.update.microsoft.com','dl.delivery.mp.microsoft.com'; $f=@($h | Where-Object { -not (Test-NetConnection -ComputerName $_ -Port 443 -InformationLevel Quiet) }); $f | ForEach-Object { 'Not reachable: ' + $_ }; if ($f.Count -eq 0) { exit 0 } elseif ($f.Count -eq $h.Count) { exit 1 } else { exit 2 }" <nul >>"!LOG!" 2>&1
+set "NET=!errorlevel!"
+if "!NET!"=="0" (
     call :SAY "[OK] Connection to MS-Update (Port 443) successful. Network reset not required."
     exit /b
 )
-call :WARN "Connection to MS-Update failed. Check firewall and router."
+if "!NET!"=="2" (
+    call :WARN "Some MS-Update servers are not reachable, see log. The network stack works, no reset required."
+    exit /b
+)
+call :WARN "No MS-Update server is reachable. Check firewall, router and proxy first."
+echo [WARNING] A reset of Winsock and TCP/IP
+echo           - deletes manually set IP addresses, they are gone after the restart
+echo           - removes installed LSPs [VPN clients, proxy/filter drivers, some
+echo             security products]
+echo           It does not help if a firewall or proxy blocks the connection.
+call :CONFIRM "Really reset the network stack?" || (call :SAY "[i] Network stack was not reset." & exit /b)
+set "NETBACKUP=!BACKUP_DIR!\network_%TS%.txt"
+netsh interface dump >"!NETBACKUP!" 2>>"!LOG!" <nul
+findstr /C:"pushd interface" "!NETBACKUP!" >nul
+if errorlevel 1 (
+    call :WARN "Network configuration could not be backed up. Nothing was reset."
+    exit /b
+)
+ipconfig /all >"!BACKUP_DIR!\ipconfig_%TS%.txt" 2>&1
+call :SAY "[OK] Network configuration saved in UWUR_backup."
 echo Resetting Winsock and TCP/IP stack...
-echo     This removes installed LSPs [VPN clients, proxy/filter drivers,
-echo     some security products] and is effective only after a reboot.
 call :RUN netsh winsock reset
+if errorlevel 1 call :WARN "Winsock reset reported an error."
 call :RUN netsh int ip reset
+if errorlevel 1 call :SAY "[i] TCP/IP reset could not reset every entry, see log. This is common."
 call :SAY "[i] Network stack reset triggered. REBOOT REQUIRED."
 exit /b
 
@@ -292,8 +355,8 @@ exit /b
 :: Returns 1 if the user wants to exit.
 :STEP
 call :ASK_STEP "%~1. %~2"
->>"%LOG%" echo.
->>"%LOG%" echo === Step %~1: answer !ans! ===
+>>"!LOG!" echo.
+>>"!LOG!" echo === Step %~1: answer !ans! ===
 if "!ans!"=="X" exit /b 1
 if "!ans!"=="N" (
     set "RESULT_%~1=skipped"
@@ -323,7 +386,7 @@ exit /b 1
 :: :SAY "text" - screen and log
 :SAY
 echo %~1
->>"%LOG%" echo %~1
+>>"!LOG!" echo %~1
 exit /b 0
 
 :: :WARN "text" - like :SAY, marks the current step
@@ -335,10 +398,10 @@ exit /b 0
 :: :RUN command - writes command, output and exit code to the log. No keyboard input,
 :: so a hidden prompt cannot block the script
 :RUN
->>"%LOG%" echo ^> %*
-%* <nul >>"%LOG%" 2>&1
+>>"!LOG!" echo ^> %*
+%* <nul >>"!LOG!" 2>&1
 set "RC=%errorlevel%"
->>"%LOG%" echo   exit code %RC%
+>>"!LOG!" echo   exit code %RC%
 exit /b %RC%
 
 :STOP_SERVICE
@@ -356,7 +419,10 @@ exit /b 0
 :: :BACKUP_KEY "key" name - clears BACKUP_OK if an existing key cannot be exported
 :BACKUP_KEY
 reg query "%~1" >nul 2>&1 || exit /b 0
-call :RUN reg export "%~1" "%BACKUP_DIR%\registry_%TS%_%~2.reg" /y
+:: Not via :RUN, a path with an exclamation mark would be changed on the way.
+set "REGFILE=!BACKUP_DIR!\registry_%TS%_%~2.reg"
+>>"!LOG!" echo ^> reg export "%~1" "!REGFILE!" /y
+reg export "%~1" "!REGFILE!" /y <nul >>"!LOG!" 2>&1
 if errorlevel 1 set "BACKUP_OK=0"
 exit /b 0
 
@@ -374,19 +440,19 @@ exit /b 0
 
 :: :PURGE_FOLDER "parent" name - renames first (instant isolation), then deletes
 :PURGE_FOLDER
-if exist "%~1\%~2.old" rmdir /s /q "%~1\%~2.old" >>"%LOG%" 2>&1
-if exist "%~1\%~2" ren "%~1\%~2" "%~2.old" >>"%LOG%" 2>&1
+if exist "%~1\%~2.old" rmdir /s /q "%~1\%~2.old" >>"!LOG!" 2>&1
+if exist "%~1\%~2" ren "%~1\%~2" "%~2.old" >>"!LOG!" 2>&1
 if exist "%~1\%~2" (
     call :WARN "%~2 is locked and was not purged."
     exit /b 0
 )
-if exist "%~1\%~2.old" rmdir /s /q "%~1\%~2.old" >>"%LOG%" 2>&1
+if exist "%~1\%~2.old" rmdir /s /q "%~1\%~2.old" >>"!LOG!" 2>&1
 if exist "%~1\%~2.old" (call :WARN "%~2.old could not be deleted completely.") else (call :SAY "[OK] %~2 purged.")
 exit /b 0
 
 :: :DISM_RESULT code "name" - 0 and 3010 (reboot required) count as success
 :DISM_RESULT
->>"%LOG%" echo %~2: exit code %~1
+>>"!LOG!" echo %~2: exit code %~1
 if "%~1"=="0" (call :SAY "[OK] %~2 finished." & exit /b 0)
 if "%~1"=="3010" (call :SAY "[OK] %~2 finished, reboot required." & exit /b 0)
 call :WARN "%~2 failed with code %~1. Details: %SystemRoot%\Logs\DISM\dism.log"
