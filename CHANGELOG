@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## [1.4.0.1] Build 261224b
+### Changed
+- Step 1: the new restore point is created and checked first. Deleting older shadow copies is a separate, optional question and keeps the new restore point. If no restore point can be created, nothing is deleted
+- Step 1: the 24 hour limit for restore points is lifted for this one call
+- Step 4: asks before it deletes the markers of a pending reboot
+- Step 7: no longer tries to delete the registry transaction logs (TxR). The command never had an effect, and Windows uses these files while it is running
+- Step 11: tests three Microsoft Update servers. The network stack reset is only offered if none is reachable, needs a confirmation, warns about manually set IP addresses and saves the network configuration first
+### Fixed
+- Script stopped at once if its path contained brackets, for example "UWUR (1).bat"
+- Request for administrative privileges failed if the path contained & or $
+- Log and backups were stored in the wrong folder if the path contained an exclamation mark
+- Script requested administrative privileges in an endless loop if the Windows service "Server" was disabled
+- Step 4: the markers of a pending reboot (RebootRequired, PostRebootReporting) were never deleted
+
 ## [1.4.0.0] Build 261224
 ### Added
 - Folder UWUR_backup, created at startup next to the script. It holds all logs and backups

@@ -9,7 +9,7 @@ The trigger for this project was the recent Windows Update Issue, where installa
 
 After messing around for over 8 hours in total, I finally found that doing an Inplace-Upgrade is more efficient (~30 mins vs. >60mins for UWUR), but if one prefers not doing that, this script can help. 
 
-Current version: 1.4.0.0 (Build 261224). See CHANGELOG for details.
+Current version: 1.4.0.1 (Build 261224b). See CHANGELOG for details.
 
 HOW TO USE
 1. Save the script with the file extension .bat in a local, writable folder.
@@ -18,25 +18,28 @@ HOW TO USE
 4. Reboot your PC afterwards.
 
 STEPS
-1. Delete ALL shadow copies and restore points, then create a new restore point
+1. Create a new restore point, optionally delete all older restore points and shadow copies
 2. Stop the update services
 3. Verify the WMI repository, optional salvage
 4. Clear update-related registry flags and refresh group policy
 5. Purge the update cache folders
 6. Restore default permissions of the update services
-7. Reset file system transaction logs
+7. Reset the NTFS transaction log
 8. Restart the services
 9. DISM repair and cleanup, optionally from a mounted Windows 11 ISO
 10. SFC scan and CHKDSK at the next reboot
-11. Check hosts file and connection, reset the network stack only if Microsoft Update is unreachable
+11. Check hosts file and connection, optional network stack reset if Microsoft Update is unreachable
 
-Steps 1 and 7 can cause data loss. They show a warning and ask a second time.
+Steps 1 and 7 can cause data loss, step 11 can delete manually set IP addresses. They show a warning and ask a second time.
+Step 4 asks before it deletes the markers of a pending reboot. Restart your PC first if you have not done so.
 Step 4 also removes update policies set by your company's IT.
 
 LOGS AND BACKUPS
 At startup the script creates the folder UWUR_backup next to itself. All files carry the time stamp of the run:
 - UWUR_log_*.txt: log of the run
 - registry_*.reg: registry keys before step 4. Double-click a file to restore it.
+- older_shadow_copies_*.txt: IDs of the shadow copies that existed before step 1
+- ipconfig_*.txt and network_*.txt: network configuration before the reset in step 11. If you use manually set IP addresses, enter them again from ipconfig_*.txt after the reboot. Do not run network_*.txt with netsh, it contains a reset command.
 - service_permissions_*.txt: service permissions before step 6. To restore, run in an elevated Command Prompt: sc sdset SERVICE "CONTENT OF THE FILE"
 
 USE AT YOUR OWN RISK. 
